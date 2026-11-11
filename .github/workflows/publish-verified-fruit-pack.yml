@@ -1,0 +1,46 @@
+name: Publish verified fruit farming pack
+on:
+  push:
+    branches: [codex/fruit-farming-release-20261111]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble and verify tested pack
+        run: |
+          python - <<'PYCODE'
+          from pathlib import Path
+          import hashlib
+          pack=b''.join(p.read_bytes() for p in sorted(Path('release-payload').glob('part-*')))
+          assert hashlib.sha256(pack).hexdigest() == 'ccb84fae6f7a21e8e6cc062ccbddac4b8a56d9ce34f19b66e15e23afee5fd7a1'
+          out=Path('publish');out.mkdir()
+          for name in ['wanderpack.zip','PublishedPack.zip','Wander_Pack.zip']:(out/name).write_bytes(pack)
+          for name in ['wanderpack.sha1','sha1','Wander_Pack.sha1']:(out/name).write_text('715d6f440872efa1fd4aee5e6ffb2e6213153c92')
+          Path('fruit-upload-probe.txt').write_text('Capability probe before replacing release assets')
+          PYCODE
+      - name: Verify upload capability before any replacement
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload pack-latest fruit-upload-probe.txt --repo "$GITHUB_REPOSITORY"
+          gh release delete-asset pack-latest fruit-upload-probe.txt --repo "$GITHUB_REPOSITORY" --yes
+      - name: Publish six matching assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload pack-latest publish/* --repo "$GITHUB_REPOSITORY" --clobber
+      - name: Download and verify final release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download pack-latest --repo "$GITHUB_REPOSITORY" --dir verify
+          python - <<'PYCODE'
+          from pathlib import Path
+          import hashlib
+          p=Path('verify')
+          for name in ['wanderpack.zip','PublishedPack.zip','Wander_Pack.zip']:assert hashlib.sha1((p/name).read_bytes()).hexdigest()=='715d6f440872efa1fd4aee5e6ffb2e6213153c92'
+          for name in ['wanderpack.sha1','sha1','Wander_Pack.sha1']:assert (p/name).read_text().strip()=='715d6f440872efa1fd4aee5e6ffb2e6213153c92'
+          print('Six release assets verified, SHA1 715d6f440872efa1fd4aee5e6ffb2e6213153c92')
+          PYCODE

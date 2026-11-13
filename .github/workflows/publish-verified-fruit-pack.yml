@@ -1,0 +1,46 @@
+name: Publish verified seed packet textures
+on:
+  push:
+    branches: [codex/seed-packets-release-20261113]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble and verify tested pack
+        run: |
+          python - <<'PYCODE'
+          from pathlib import Path
+          import hashlib
+          pack=b''.join(p.read_bytes() for p in sorted(Path('release-payload').glob('part-*')))
+          assert hashlib.sha256(pack).hexdigest() == 'f9e877071688675cbca6d8dbf80604fa9d8565fb37ecaa730d56afe3b8aa973f'
+          out=Path('publish');out.mkdir()
+          for name in ['wanderpack.zip','PublishedPack.zip','Wander_Pack.zip']:(out/name).write_bytes(pack)
+          for name in ['wanderpack.sha1','sha1','Wander_Pack.sha1']:(out/name).write_text('801030a0e38409a4eccd0de0e5ff023b78bc961c')
+          Path('seed-packets-upload-probe-20261113.txt').write_text('Capability probe before replacing release assets')
+          PYCODE
+      - name: Verify upload capability before any replacement
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload pack-latest seed-packets-upload-probe-20261113.txt --repo "$GITHUB_REPOSITORY"
+          gh release delete-asset pack-latest seed-packets-upload-probe-20261113.txt --repo "$GITHUB_REPOSITORY" --yes
+      - name: Publish six matching assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload pack-latest publish/* --repo "$GITHUB_REPOSITORY" --clobber
+      - name: Download and verify final release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download pack-latest --repo "$GITHUB_REPOSITORY" --dir verify
+          python - <<'PYCODE'
+          from pathlib import Path
+          import hashlib
+          p=Path('verify')
+          for name in ['wanderpack.zip','PublishedPack.zip','Wander_Pack.zip']:assert hashlib.sha1((p/name).read_bytes()).hexdigest()=='801030a0e38409a4eccd0de0e5ff023b78bc961c'
+          for name in ['wanderpack.sha1','sha1','Wander_Pack.sha1']:assert (p/name).read_text().strip()=='801030a0e38409a4eccd0de0e5ff023b78bc961c'
+          print('Six release assets verified, SHA1 801030a0e38409a4eccd0de0e5ff023b78bc961c')
+          PYCODE
